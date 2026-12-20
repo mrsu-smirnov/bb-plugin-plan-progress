@@ -104,6 +104,44 @@ test("a missing-plan reminder uses strict steering once and never sends from an 
     await h.emitThreadEvent('experimental_thread.events',{thread:{id:'thread-test',status:'active'}});
     await h.callRpc("diagnostics_get", { threadId: "thread-test" });
     assert.equal(sent.length, 1);
+    assert.match(sent[0].input[0].text, /create.*plan_progress bar/i);
+    assert.equal(sent[0].mode, "steer");
+    assert.equal(sent[0].input[0].visibility, "agent-only");
+    events.push({ ...events[2], seq: 4 });
+    await h.callRpc("diagnostics_get", { threadId: "thread-test" });
+    assert.equal(sent.length, 1);
+    await h.emitThreadEvent("thread.idle", { thread: { id: "thread-test" } });
+    events.push({ ...events[2], seq: 5 });
+    await h.callRpc("diagnostics_get", { threadId: "thread-test" });
+    assert.equal(sent.length, 1);
+  } finally { await h.dispose(); }
+});
+
+test("an open plan reminder asks to update the existing bar", async () => {
+  let events = [];
+  const sent = [];
+  const { bb, harness: h } = createFakePluginHost({ pluginId: "plan-progress", sdk: { threads: {
+    get: async () => ({ status: "active", providerId: "claude-code" }),
+    events: { list: async args => events.filter(e => e.seq > Number(args.afterSeq ?? 0))
+      .sort((a,b) => args.order === "desc" ? b.seq-a.seq : a.seq-b.seq) },
+    timeline: async () => ({ rows: [], activeBackgroundCommands: [] }),
+    send: async args => { sent.push(args); return { ok: true, delivery: "sent" }; },
+  } } });
+  try {
+    await plugin(bb);
+    await h.callAgentTool("plan_progress", { id: "existing", steps: [{ title: "First" }, { title: "Second" }] });
+    await h.emitThreadEvent("thread.active", { thread: { id: "thread-test" } });
+    events = [1,2,3].map(seq => ({ seq, createdAt: Date.now() + 1, type: "item/completed",
+      data: { item: { type: "fileRead" } } }));
+    await h.emitThreadEvent('experimental_thread.events',{thread:{id:'thread-test',status:'active'}});
+    await h.callRpc("diagnostics_get", { threadId: "thread-test" });
+    assert.equal(sent.length, 0, "no next call has started yet");
+    events.push({ seq: 3.5, createdAt: Date.now() + 1, type: "item/started", data: { item: { type: "commandExecution" } } });
+    await h.emitThreadEvent('experimental_thread.events',{thread:{id:'thread-test',status:'active'}});
+    await h.callRpc("diagnostics_get", { threadId: "thread-test" });
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].input[0].text, /update the existing bar/i);
+    assert.doesNotMatch(sent[0].input[0].text, /create or update/i);
     assert.equal(sent[0].mode, "steer");
     assert.equal(sent[0].input[0].visibility, "agent-only");
     events.push({ ...events[2], seq: 4 });

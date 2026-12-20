@@ -295,7 +295,11 @@ export default async function plugin(bb: BbPluginApi) {
             } else {
             const delivered = await bb.sdk.threads.send({threadId, mode: "steer", input: [{type: "text",
               visibility: "agent-only", mentions: [],
-              text: "BB plan-progress automatic reminder: several work calls have run. Create or update BB's plan_progress bar now for the remaining work (Claude: mcp__bb-bridge__plan_progress). A bar is UI bookkeeping, not a subagent or file edit. If the task is already finished, do not invent a plan retroactively. Do not repeat completed work. If the tool is unavailable, report that once."}]});
+              text: "BB plan-progress automatic reminder: several work calls have run. " +
+                (bars.some(bar => bar.state === "running" || bar.state === "needs_input")
+                  ? "Update the existing bar. Mark a step done only when it is complete. If you are still on the same step, add a short note with the latest result. "
+                  : "Create BB's plan_progress bar now for the remaining work. ") +
+                "Use BB plan_progress (Claude: mcp__bb-bridge__plan_progress). A bar is UI bookkeeping, not a subagent or file edit. If the task is already finished, do not invent a plan retroactively. Do not repeat completed work. If the tool is unavailable, report that once."}]});
             if (!live(threadId)) return;
             reminder.delivery = delivered.delivery === "sent" ? "sent" : "unknown";
             }
